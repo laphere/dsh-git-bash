@@ -1,0 +1,15 @@
+# dsh-git-bash — insert one Host plugin row.
+#
+# The row id matches the package name (the client-plugin convention keeps
+# package name, Host row id, and plugin `name` export aligned). The plugin
+# hard-depends on the tool registry (`inject: ["tools"]`) and registers the
+# `bash` tool with a Git Bash backend that is resolved and verified once at
+# apply time. Nothing else is composed: no preset hookup, no client half.
+#
+# The official `tool-bash` row stays `disabled: process.platform === 'win32'`
+# in dsh-base (cordis.patch.yml around line 281) and the PTC presets, so this
+# registration never collides with it on Windows.
+
+- insert:
+    - id: dsh-git-bash
+      name: 'dsh-git-bash'

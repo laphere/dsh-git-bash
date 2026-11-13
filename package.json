@@ -1,0 +1,24 @@
+{
+  "name": "dsh-git-bash",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Register the `bash` tool on Windows with a fixed Git Bash (MSYS2) backend — the official dsh-tool-bash is disabled on win32 and its PATH lookup would resolve to WSL's bash.exe.",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
