@@ -47,16 +47,38 @@
 | `description` | string 必填 | 5–10 个词的主动语态描述（UI 展示） |
 | `workdir` | string 可选 | 相对路径按会话工作目录解析；缺省用会话工作目录 |
 | `timeoutMs` | number 可选 | 默认 120000，上限 600000 |
+| `run_in_background` | boolean 可选 | 仅当组合里有 `ctx.jobs` 时才出现；立即返回 jobId，无超时 |
 
-- 输出 `{ exitCode:number, stdout:string, stderr:string, timedOut:boolean }`；
+- 输出 `{ exitCode:number, stdout:string, stderr:string, timedOut:boolean }`（前台命令被外部
+  `job_kill` 停掉时额外带 `stopped:string`，render 出 `[stopped: <原因>]`）；
   每流 **64 KiB** 上限，超出保留尾部并加 `[truncated: kept the last N of M bytes]` 提示；
   UTF-8 解码；**非零退出码是正常结果，不是工具错误**。
 - render：stdout + `[stderr]` 段 + `[exit code: N]`；超时加 `[timed out after N ms]`。
 - 执行：每次调用新进程 `<bash> --noprofile --norc -c <command>`（`shell:false`）；
   env 继承宿主 `process.env`，追加 `TERM=dumb`、`NO_COLOR=1`、`PAGER=cat`、`GIT_PAGER=cat`。
 - 超时：先 `kill`，2 秒后仍在则 `taskkill /T /F /PID` 杀进程树。
-- cwd：`workdir` 解析后；否则 `ctx.workingDirectory.ensure(exec.agent)` 包 try/catch，
+- cwd：`workdir` 解析后；否则 `ctx.get('workingDirectory').ensure(exec.agent)` 包 try/catch，
   兜底 `process.cwd()`。
+
+## 后台任务（job registry）
+
+插件**不硬依赖** job registry：`ctx.get('jobs')` 防御式探测，探测不到就退回纯前台
+（schema 里连 `run_in_background` 都不出现），插件加载与工具可用性不受影响。
+探测到 `ctx.jobs` 时，工具换成带后台能力的注册；registry 卸载时自动换回前台版。
+
+- `run_in_background: true`：立即返回 `{ kind:'background', jobId }`，无超时；
+  之后用 `job_output` / `job_kill` 收口。
+- `promoteOnTimeout`（默认 true）：前台命令超过 `timeoutMs` 时**不杀进程**，
+  转为它自己的后台 job，返回
+  `{ kind:'promoted', jobId, timeoutMs, output }`，render 为
+  `[still running after <timeoutMs>ms; moved to background job <jobId>]`；
+  返回前做一次消费读，`job_output` 从该位置继续。
+- 输出通过 registry 的 pull source（`{ channel, read(fromByte) }`）接入，
+  `job_output` 读到的是真实字节（非完成通知兜底）。
+- 配置：`enableRunInBackground`（默认 true）、`promoteOnTimeout`（默认 true，
+  受 `enableRunInBackground` 约束）。两者都只影响后台面；`promoteOnTimeout:false`
+  或 registry 拒绝登记时，前台命令回到超时击杀。
+- 零依赖：不 import 任何 `@deepseek-ai/*`，registry 一律运行时经 `ctx.get` 取用。
 
 ## 安装（三步）
 
@@ -84,7 +106,7 @@
 
 ## 验证
 
-- 安装前自测（13 项，应全绿）：
+- 安装前自测（34 项，应全绿）：
 
   ```
   cd D:\MyWorkspaces\myProject\dsh-git-bash
@@ -92,10 +114,18 @@
   ```
 
   覆盖：解析出 Git Bash（`uname -o` = Msys）、WSL bash 被拒、DSH_BASH_PATH 优先、
-  echo/stderr/UTF-8、退出码透传、workdir、缺失 workdir 报错、64 KiB 截断、超时击杀。
+  echo/stderr/UTF-8、退出码透传、workdir、缺失 workdir 报错、64 KiB 截断、超时击杀；
+  以及后台面——`run_in_background` 返回 jobId 且输出可读、前台超时提升为后台且进程继续跑、
+  无 registry 时退回前台-only（含 `promoteOnTimeout:false`、`enableRunInBackground:false`）、
+  前台 job 正常结束/被外部 kill/调用方 abort、registry 拒绝登记回退、stdout 与 `[stderr]`
+  分离、跨写拆分的多字节 UTF-8 重组、有界窗口驱逐后仍不从中途码点解码、流末尾截断序列
+  收尾 flush、lossy/gap 提示。
 - 重启后：新会话让模型调一次 `bash`（如 `echo ok`）；或用 host Inspect 的
   `Tool/listTools` 确认 `bash` 出现在工具列表；**Plugins** 面板应显示
   `dsh-git-bash` 行为 enabled。
+- 后台实测：`bash` + `run_in_background:true` 应返回 `started background job <id>`；
+  对 600s 以上的命令用 `job_output`（必要时 `wait:true`）收齐；中途 `job_kill`
+  应停住。前台长命令超时应返回 `[still running after …; moved to background job …]`。
 
 ## 卸载 / 回滚
 
